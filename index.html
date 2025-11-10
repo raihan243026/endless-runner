@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Action Pony Express</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Updated styles for enhanced visuals */
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        :root {
+            --desert-sand: #fef3c7;
+            --sky-blue: #7dd3fc;
+            --pony-brown: #8b4513;
+            --cactus-green: #10b981;
+            --rock-grey: #6b7280;
+            --accent-red: #ef4444;
+            --cloud-white: #f0f0f0;
+            --text-color: #333;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f3f4f6;
+            font-family: 'Press Start 2P', cursive;
+            padding: 16px;
+        }
+
+        .game-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            aspect-ratio: 4 / 3;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+            border-radius: 12px;
+            overflow: hidden;
+            background: linear-gradient(to bottom, var(--sky-blue) 40%, var(--desert-sand) 40%);
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: radial-gradient(rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0.9)); /* Smoother overlay */
+            color: white;
+            text-align: center;
+            padding: 20px;
+            z-index: 10;
+        }
+
+        .overlay h1 {
+            font-size: clamp(1.5rem, 4vw, 3rem);
+            margin-bottom: 20px;
+            color: var(--desert-sand);
+            text-shadow: 4px 4px 0 var(--accent-red);
+            animation: pulse 2s infinite; /* Added title animation */
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        .overlay p {
+            font-size: clamp(0.7rem, 2vw, 1.1rem);
+            margin-top: 10px;
+            color: #fff;
+        }
+
+        .start-button {
+            padding: 14px 28px;
+            font-size: clamp(0.8rem, 3vw, 1.3rem);
+            margin-top: 30px;
+            background-color: var(--accent-red);
+            color: white;
+            border: 4px solid white;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.5);
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        .start-button:hover {
+            background-color: #dc2626;
+        }
+
+        .start-button:active {
+            transform: translateY(6px);
+            box-shadow: 0 0px 0 rgba(0, 0, 0, 0.5);
+        }
+
+        .instructions-mobile, .instructions-desktop {
+            display: none;
+        }
+
+        @media (min-width: 640px) {
+            .instructions-mobile { display: none; }
+            .instructions-desktop { display: block; }
+        }
+
+        @media (max-width: 639px) {
+            .instructions-mobile { display: block; }
+            .instructions-desktop { display: none; }
+        }
+
+        .game-over-score {
+            font-size: clamp(0.9rem, 3vw, 1.6rem);
+            margin: 15px 0;
+            color: white;
+        }
+
+        .game-over-title {
+            color: var(--accent-red);
+            text-shadow: 3px 3px 0 var(--desert-sand);
+        }
+
+        .mail-icon {
+            display: inline-block;
+            margin-right: 8px;
+            color: var(--desert-sand);
+            animation: bounce 1s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container" class="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="gameOverlay" class="overlay">
+            <h1 id="overlayTitle"><span class="mail-icon">✉️</span> PONY EXPRESS</h1>
+            <div id="overlayContent">
+                <p class="instructions-desktop">
+                    Press <strong>SPACE</strong> or <strong>UP ARROW</strong> to Jump.<br>
+                    Avoid Cacti, Rocks, and Birds! Collect Mail for Bonus Points and Multipliers.
+                </p>
+                <p class="instructions-mobile">
+                    <strong>TAP</strong> the right side to Jump and Start!
+                </p>
+                <p id="hiScoreText" class="mt-4"></p>
+            </div>
+            <button id="startButton" class="start-button">START DELIVERY</button>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const overlay = document.getElementById('gameOverlay');
+            const overlayTitle = document.getElementById('overlayTitle');
+            const overlayContent = document.getElementById('overlayContent');
+            const startButton = document.getElementById('startButton');
+            const gameContainer = document.getElementById('game-container');
+
+            // --- Game Configuration ---
+            const GRAVITY = 0.9; // Slightly increased for snappier feel
+            const JUMP_VELOCITY = -20; // Higher jump for dynamic gameplay
+            const BASE_SPEED = 7; // Faster base speed
+            const SPEED_INCREASE_RATE = 0.008; // Faster progression
+            const MAX_SPEED = 12; // Speed cap to maintain playability
+            const MULTIPLIER_DURATION = 300; // Frames for multiplier to last
+
+            // --- Game State Variables ---
+            let gameSpeed = BASE_SPEED;
+            let score = 0;
+            let hiScore = localStorage.getItem('ponyExpressHiScore') ? parseInt(localStorage.getItem('ponyExpressHiScore')) : 0;
+            let frameCount = 0;
+            let animationFrameId;
+            let obstacles = [];
+            let mailBags = [];
+            let particles = []; // New: Particle effects for collectibles
+            let gameState = 'start';
+            let multiplier = 1; // New: Score multiplier
+            let multiplierTimer = 0; // Tracks multiplier duration
+
+            // --- Player Object ---
+            const player = {
+                width: 50,
+                height: 50,
+                x: 80,
+                y: 0,
+                yVelocity: 0,
+                isJumping: false,
+                frame: 0, // For sprite animation
+                animationSpeed: 8 // Frames per sprite change
+            };
+
+            // --- Background Elements ---
+            let groundY;
+            const clouds = [
+                { x: 100, y: 50, width: 80, height: 40, speed: 1 },
+                { x: 400, y: 80, width: 120, height: 50, speed: 0.8 },
+                { x: 700, y: 30, width: 100, height: 45, speed: 1.2 }
+            ];
+
+            // --- Sound Effects ---
+            let audioContext;
+            function initAudio() {
+                if (!audioContext) {
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            }
+
+            function playSound(frequency, type, duration, volume) {
+                initAudio();
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                oscillator.type = type;
+                oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
+                gainNode.gain.setValueAtTime(volume, audioContext.currentTime);
+                oscillator.start();
+                oscillator.stop(audioContext.currentTime + duration);
+            }
+
+            // --- Utility Functions ---
+            function resizeCanvas() {
+                canvas.width = gameContainer.clientWidth;
+                canvas.height = gameContainer.clientHeight;
+                groundY = canvas.height * 0.60;
+                player.y = groundY - player.height;
+                if (gameState === 'playing') {
+                    drawGame();
+                } else {
+                    ctx.fillStyle = 'var(--sky-blue)';
+                    ctx.fillRect(0, 0, canvas.width, groundY);
+                    ctx.fillStyle = 'var(--desert-sand)';
+                    ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+                }
+            }
+
+            function checkCollision(objA, objB) {
+                return objA.x < objB.x + objB.width &&
+                       objA.x + objA.width > objB.x &&
+                       objA.y < objB.y + objB.height &&
+                       objA.y + objA.height > objB.y;
+            }
+
+            function drawText(text, x, y, size, color) {
+                ctx.font = size + 'px "Press Start 2P"';
+                ctx.fillStyle = '#1f2937';
+                ctx.fillText(text, x + 2, y + 2);
+                ctx.fillStyle = color;
+                ctx.fillText(text, x, y);
+            }
+
+            // --- Drawing Functions ---
+            function drawClouds() {
+                clouds.forEach(cloud => {
+                    ctx.fillStyle = 'var(--cloud-white)';
+                    ctx.beginPath();
+                    ctx.ellipse(cloud.x, cloud.y, cloud.width / 2, cloud.height / 2, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    cloud.x -= cloud.speed;
+                    if (cloud.x + cloud.width < 0) {
+                        cloud.x = canvas.width + cloud.width;
+                        cloud.y = 30 + Math.random() * 50;
+                    }
+                });
+            }
+
+            function drawGround() {
+                ctx.fillStyle = 'var(--desert-sand)';
+                ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+                ctx.strokeStyle = '#d97706';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(0, groundY);
+                ctx.lineTo(canvas.width, groundY);
+                ctx.stroke();
+                // Add ground details (small patches)
+                ctx.fillStyle = '#ca8a04';
+                for (let i = 0; i < canvas.width; i += 50) {
+                    ctx.fillRect(i + (frameCount % 50), groundY + 5, 10, 5);
+                }
+            }
+
+            function drawPlayer() {
+                // Simple sprite animation (alternating legs)
+                ctx.fillStyle = 'var(--pony-brown)';
+                const legOffset = player.isJumping ? 0 : Math.sin(frameCount / player.animationSpeed) * 5;
+                ctx.fillRect(player.x + 10, player.y + 10, player.width - 20, player.height - 20);
+                ctx.fillStyle = '#3c2f2f';
+                ctx.fillRect(player.x + 15, player.y + 30 + legOffset, 10, 10); // Front leg
+                ctx.fillRect(player.x + 25, player.y + 30 - legOffset, 10, 10); // Back leg
+                ctx.fillStyle = 'var(--accent-red)';
+                ctx.fillRect(player.x + player.width - 20, player.y - 15, 15, 15); // Rider hat
+            }
+
+            function drawObstacle(obstacle) {
+                ctx.fillStyle = obstacle.color;
+                ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+                if (obstacle.type === 'cactus') {
+                    ctx.fillStyle = '#065f46';
+                    ctx.fillRect(obstacle.x + 5, obstacle.y, 5, obstacle.height / 2);
+                    ctx.fillRect(obstacle.x + obstacle.width - 10, obstacle.y + 10, 5, obstacle.height / 2);
+                } else if (obstacle.type === 'bird') {
+                    ctx.fillStyle = '#4b5e2a';
+                    ctx.beginPath();
+                    ctx.moveTo(obstacle.x, obstacle.y + obstacle.height / 2);
+                    ctx.lineTo(obstacle.x + obstacle.width, obstacle.y);
+                    ctx.lineTo(obstacle.x + obstacle.width, obstacle.y + obstacle.height);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            }
+
+            function drawMailBag(mailBag) {
+                ctx.fillStyle = '#facc15';
+                ctx.fillRect(mailBag.x, mailBag.y, mailBag.width, mailBag.height);
+                ctx.fillStyle = '#dc2626';
+                ctx.fillRect(mailBag.x, mailBag.y, mailBag.width, 5);
+            }
+
+            function drawParticles() {
+                particles = particles.filter(p => p.life > 0);
+                particles.forEach(p => {
+                    ctx.fillStyle = `rgba(250, 204, 21, ${p.life / 20})`;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.life--;
+                });
+            }
+
+            function drawScore() {
+                const baseFontSize = Math.floor(canvas.height / 25);
+                const fontSize = Math.max(12, baseFontSize);
+                const marginX = Math.max(10, canvas.width * 0.025);
+                const marginY = Math.max(30, canvas.height * 0.07);
+                drawText('SCORE: ' + score, marginX, marginY, fontSize, 'var(--text-color)');
+                drawText('HI: ' + hiScore, canvas.width - marginX - ctx.measureText('HI: ' + hiScore).width, marginY, fontSize, '#9ca3af');
+                if (multiplier > 1) {
+                    drawText('x' + multiplier, marginX, marginY + fontSize + 10, fontSize, '#ef4444');
+                }
+            }
+
+            // --- Game Logic ---
+            function jump() {
+                if (!player.isJumping) {
+                    player.isJumping = true;
+                    player.yVelocity = JUMP_VELOCITY;
+                    playSound(440, 'triangle', 0.1, 0.3); // Jump sound
+                }
+            }
+
+            function updatePlayer() {
+                player.yVelocity += GRAVITY;
+                player.y += player.yVelocity;
+                if (player.y + player.height > groundY) {
+                    player.y = groundY - player.height;
+                    player.yVelocity = 0;
+                    player.isJumping = false;
+                }
+                player.frame = (player.frame + 1) % (player.animationSpeed * 4);
+            }
+
+            function updateObstacles() {
+                obstacles = obstacles.filter(obstacle => {
+                    obstacle.x -= gameSpeed;
+                    if (obstacle.type === 'bird') {
+                        obstacle.y += Math.sin(frameCount / 20) * 0.5; // Bird bobbing
+                    }
+                    return obstacle.x + obstacle.width > 0;
+                });
+            }
+
+            function updateMailBags() {
+                mailBags = mailBags.filter(mailBag => {
+                    mailBag.x -= gameSpeed;
+                    return mailBag.x + mailBag.width > 0;
+                });
+            }
+
+            function generateObstacles() {
+                if (frameCount % Math.floor(180 / (gameSpeed * 0.5)) === 0) {
+                    const rand = Math.random();
+                    let obstacleType, obsWidth, obsHeight, obsY;
+                    if (rand < 0.5) {
+                        obstacleType = 'cactus';
+                        obsWidth = 20 + Math.random() * 10; // Varied size
+                        obsHeight = 40 + Math.random() * 20;
+                        obsY = groundY - obsHeight;
+                    } else if (rand < 0.8) {
+                        obstacleType = 'rock';
+                        obsWidth = 30 + Math.random() * 10;
+                        obsHeight = 25 + Math.random() * 10;
+                        obsY = groundY - obsHeight;
+                    } else {
+                        obstacleType = 'bird';
+                        obsWidth = 30;
+                        obsHeight = 20;
+                        obsY = groundY - 60 - Math.random() * 40; // Flying height
+                    }
+                    obstacles.push({
+                        x: canvas.width,
+                        y: obsY,
+                        width: obsWidth,
+                        height: obsHeight,
+                        color: obstacleType === 'cactus' ? 'var(--cactus-green)' : obstacleType === 'bird' ? '#8b5cf6' : 'var(--rock-grey)',
+                        type: obstacleType
+                    });
+                }
+            }
+
+            function generateMailBags() {
+                if (frameCount % Math.floor(400 / (gameSpeed * 0.5)) === 0 && Math.random() < 0.6) {
+                    const mailWidth = 25;
+                    const mailHeight = 20;
+                    const yPos = groundY - 40 - Math.random() * 50;
+                    mailBags.push({
+                        x: canvas.width,
+                        y: yPos,
+                        width: mailWidth,
+                        height: mailHeight,
+                        scoreValue: 50
+                    });
+                }
+            }
+
+            function createParticles(x, y) {
+                for (let i = 0; i < 10; i++) {
+                    particles.push({
+                        x: x + Math.random() * 20 - 10,
+                        y: y + Math.random() * 20 - 10,
+                        vx: Math.random() * 4 - 2,
+                        vy: Math.random() * 4 - 2,
+                        size: Math.random() * 5 + 2,
+                        life: 20
+                    });
+                }
+            }
+
+            function checkCollisionsAndCollectibles() {
+                const paddedPlayer = {
+                    x: player.x + 5,
+                    y: player.y + 5,
+                    width: player.width - 10,
+                    height: player.height - 10
+                };
+                for (const obstacle of obstacles) {
+                    if (checkCollision(paddedPlayer, obstacle)) {
+                        gameOver();
+                        return true;
+                    }
+                }
+                mailBags = mailBags.filter(mailBag => {
+                    if (checkCollision(player, mailBag)) {
+                        score += mailBag.scoreValue * multiplier;
+                        multiplier = Math.min(multiplier + 1, 5); // Max multiplier 5x
+                        multiplierTimer = MULTIPLIER_DURATION;
+                        createParticles(mailBag.x + mailBag.width / 2, mailBag.y + mailBag.height / 2);
+                        playSound(880, 'sine', 0.1, 0.2); // Collect sound
+                        return false;
+                    }
+                    return true;
+                });
+                if (multiplierTimer > 0) {
+                    multiplierTimer--;
+                    if (multiplierTimer === 0) {
+                        multiplier = 1;
+                    }
+                }
+                return false;
+            }
+
+            function updateGame() {
+                if (gameState !== 'playing') return;
+                frameCount++;
+                gameSpeed = Math.min(gameSpeed + SPEED_INCREASE_RATE, MAX_SPEED);
+                if (frameCount % 10 === 0) {
+                    score += multiplier;
+                }
+                updatePlayer();
+                updateObstacles();
+                updateMailBags();
+                generateObstacles();
+                generateMailBags();
+                checkCollisionsAndCollectibles();
+            }
+
+            function drawGame() {
+                ctx.fillStyle = 'var(--sky-blue)';
+                ctx.fillRect(0, 0, canvas.width, groundY);
+                drawClouds();
+                drawGround();
+                obstacles.forEach(drawObstacle);
+                mailBags.forEach(drawMailBag);
+                drawParticles();
+                drawPlayer();
+                drawScore();
+            }
+
+            function startGame() {
+                if (gameState === 'playing') return;
+                gameState = 'playing';
+                overlay.style.display = 'none';
+                score = 0;
+                gameSpeed = BASE_SPEED;
+                frameCount = 0;
+                obstacles = [];
+                mailBags = [];
+                particles = [];
+                multiplier = 1;
+                multiplierTimer = 0;
+                player.y = groundY - player.height;
+                player.yVelocity = 0;
+                player.isJumping = false;
+                gameLoop();
+            }
+
+            function gameOver() {
+                gameState = 'over';
+                cancelAnimationFrame(animationFrameId);
+                if (score > hiScore) {
+                    hiScore = score;
+                    localStorage.setItem('ponyExpressHiScore', hiScore);
+                }
+                playSound(220, 'square', 0.3, 0.3); // Game over sound
+                overlayTitle.innerHTML = `<span class="game-over-title">DELIVERY FAILED!</span>`;
+                overlayContent.innerHTML = `
+                    <p class="game-over-score">Your Score: ${score}</p>
+                    <p class="game-over-score">High Score: ${hiScore}</p>
+                    <p>Hit an obstacle and lost the mail!</p>
+                    <p class="instructions-desktop">Press <strong>SPACE</strong> or <strong>UP ARROW</strong> to Try Again!</p>
+                    <p class="instructions-mobile"><strong>TAP</strong> to Try Again!</p>
+                `;
+                startButton.textContent = 'RESTART';
+                overlay.style.display = 'flex';
+            }
+
+            function gameLoop() {
+                updateGame();
+                drawGame();
+                animationFrameId = requestAnimationFrame(gameLoop);
+            }
+
+            // --- Event Handlers ---
+            function handleInteraction(e) {
+                if (gameState === 'start' || gameState === 'over') {
+                    startGame();
+                } else if (gameState === 'playing') {
+                    // Mobile: Only jump if tapping on right side
+                    if (e.type === 'click' || e.type === 'touchstart') {
+                        const rect = canvas.getBoundingClientRect();
+                        const x = (e.clientX || e.touches[0].clientX) - rect.left;
+                        if (x > canvas.width / 2) {
+                            jump();
+                        }
+                    } else {
+                        jump();
+                    }
+                }
+            }
+
+            document.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' || e.code === 'ArrowUp') {
+                    e.preventDefault();
+                    handleInteraction(e);
+                }
+            });
+
+            startButton.addEventListener('click', () => {
+                startGame();
+            });
+
+            canvas.addEventListener('click', handleInteraction);
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                handleInteraction(e);
+            });
+
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+            document.getElementById('hiScoreText').innerHTML = `Highest Delivery Score: ${hiScore}`;
+        })();
+    </script>
+</body>
+</html>
